@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>磁帶飽和模擬器 Tape Saturation｜Wow / Flutter / Hiss</title>
+<meta name="description" content="以 WebAudio 即時模擬磁帶飽和、wow/flutter 音高晃動、磁帶嘶聲與磁帶 EQ 的互動工具，內建示範 loop 與測試音。">
+<style>
+:root{--bg:#171310;--card:#241d17;--ink:#f3e9d7;--muted:#c2b096;--line:#4a3a29;--accent:#e8a33d;--accent2:#7fc8a9;--bad:#e06c5a;--radius:16px}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;background:radial-gradient(900px 500px at 20% -10%,#3a2a18,var(--bg));color:var(--ink);line-height:1.55}
+header{max-width:1080px;margin:0 auto;padding:28px 16px 8px}
+h1{margin:0 0 6px;font-size:clamp(1.6rem,5vw,2.5rem)}
+h1 .en{display:block;color:var(--accent);font-size:.5em;letter-spacing:.18em;text-transform:uppercase}
+.sub{color:var(--muted);max-width:780px;margin:0}
+main{max-width:1080px;margin:0 auto;padding:16px;display:grid;gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;box-shadow:0 6px 22px rgba(0,0,0,.35)}
+h2{margin:0 0 4px;font-size:1.2rem}
+.hint{color:var(--muted);font-size:.9rem;margin:4px 0 12px}
+.grid{display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:760px){.grid{grid-template-columns:1fr 1fr}.grid3{grid-template-columns:repeat(3,1fr)}}
+label{display:block;font-weight:600;font-size:.92rem;margin:12px 0 4px}
+label .val{color:var(--accent);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--accent);min-height:32px}
+select{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:#171310;color:var(--ink);font:inherit;min-height:44px}
+:focus-visible{outline:3px solid var(--accent2);outline-offset:2px}
+button{background:var(--accent);color:#1d1408;border:0;border-radius:10px;padding:11px 18px;font:inherit;font-weight:800;cursor:pointer;min-height:44px}
+button.secondary{background:#3a2d1f;color:var(--ink);border:1px solid var(--line)}
+button[aria-pressed="true"]{background:var(--accent2);color:#0d2018}
+.btnrow{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.readouts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:14px}
+.stat{background:#1b1510;border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}
+.stat .num{font-size:1.35rem;font-weight:800;font-variant-numeric:tabular-nums;color:var(--accent)}
+.stat .lab{font-size:.78rem;color:var(--muted)}
+canvas{width:100%;height:220px;display:block;background:#120e0a;border:1px solid var(--line);border-radius:12px}
+canvas.small{height:180px}
+.formula{background:#120e0a;border:1px solid var(--line);border-radius:12px;padding:12px 16px;font-family:ui-monospace,Menlo,Consolas,monospace;overflow-x:auto;white-space:nowrap;font-size:.9rem}
+.warn{border-left:5px solid var(--accent);background:#2c2114;padding:10px 14px;border-radius:0 10px 10px 0}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.chip{border:1px solid var(--line);background:#1b1510;border-radius:999px;padding:6px 12px;font-size:.85rem}
+footer{max-width:1080px;margin:0 auto;padding:8px 16px 36px;color:var(--muted);font-size:.86rem}
+.reels{display:flex;gap:18px;justify-content:center;padding:8px 0 2px}
+.reel{width:74px;height:74px;border-radius:50%;border:6px solid #5a4630;background:radial-gradient(circle,#171310 0 18%,#8a6b45 19% 30%,#2a2016 31%);position:relative}
+.reel.spin{animation:spin 2.4s linear infinite}
+.reel.slow{animation-duration:4.5s}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.reel.spin{animation:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="en">Tape Saturation Simulator</span>📼 磁帶飽和模擬器</h1>
+  <p class="sub">用內建示範 loop 或測試音，即時聽見磁帶式軟飽和（tanh 波形整形）、wow／flutter 音高晃動（調變延遲）、磁帶嘶聲（hiss）與磁帶 EQ。全部在本機以 WebAudio 合成與處理，不上傳任何音訊，也不需要麥克風。</p>
+  <div class="reels" aria-hidden="true"><div class="reel slow" id="reelL"></div><div class="reel" id="reelR"></div></div>
+</header>
+<main>
+  <section class="card" aria-labelledby="h-play">
+    <h2 id="h-play">1️⃣ 音源與播放</h2>
+    <p class="hint">示範音源皆由程式即時合成（和弦 pad、節奏 groove、440 Hz 測試音、掃頻），可無限循環播放，方便 A/B 比較處理前後。</p>
+    <div class="grid">
+      <div>
+        <label for="source">示範音源</label>
+        <select id="source">
+          <option value="chord">和弦 Pad Loop（Am7–Fmaj7）</option>
+          <option value="groove">節奏 Groove（貝斯＋鼓點合成）</option>
+          <option value="melody">旋律 Arp Loop</option>
+          <option value="tone440">測試音 440 Hz 正弦波</option>
+          <option value="sweep">掃頻 60 Hz → 6 kHz（聽 EQ 用）</option>
+        </select>
+      </div>
+      <div>
+        <label for="preset">磁帶預設</label>
+        <select id="preset">
+          <option value="custom">自訂（手動調整）</option>
+          <option value="new">新磁帶（乾淨、輕微飽和）</option>
+          <option value="cassette" selected>老卡帶（中度飽和＋晃動）</option>
+          <option value="lofi">Lo-fi 懷舊（重飽和、窄頻寬）</option>
+          <option value="broadcast">廣播盤帶（溫暖、穩定）</option>
+          <option value="worn">嚴重磨損（強 wow、嘶聲明顯）</option>
+        </select>
+      </div>
+    </div>
+    <div class="btnrow">
+      <button id="playBtn" type="button">▶ 播放</button>
+      <button id="bypassBtn" class="secondary" type="button" aria-pressed="false">處理前／後：目前聽「處理後」</button>
+      <span id="playState" role="status">尚未播放（瀏覽器要求先點按鈕才能啟動音訊）</span>
+    </div>
+    <div class="readouts">
+      <div class="stat"><div class="num" id="driveOut">—</div><div class="lab">Drive 增益</div></div>
+      <div class="stat"><div class="num" id="centsOut">—</div><div class="lab">Wow 峰值音高偏移</div></div>
+      <div class="stat"><div class="num" id="flutterOut">—</div><div class="lab">Flutter 峰值音高偏移</div></div>
+      <div class="stat"><div class="num" id="eqOut">—</div><div class="lab">EQ 通帶（高通–低通）</div></div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-drive">
+    <h2 id="h-drive">2️⃣ 飽和與磁帶老化</h2>
+    <p class="hint">飽和以 tanh 軟削波近似磁帶的磁化曲線：小訊號近乎線性，大訊號逐漸壓縮並產生奇次諧波。「老化」是綜合參數，會同時降低高頻截止、提高嘶聲並加大 wow。</p>
+    <div class="formula">y = tanh(drive × x) / tanh(drive)　·　drive = 10^(dB/20)</div>
+    <div class="grid">
+      <div>
+        <label for="drive">Drive 驅動 <span class="val" id="driveVal"></span></label>
+        <input type="range" id="drive" min="0" max="24" step="0.5" value="9">
+        <label for="age">磁帶老化 Age <span class="val" id="ageVal"></span></label>
+        <input type="range" id="age" min="0" max="100" step="1" value="45">
+        <label for="hiss">磁帶嘶聲 Hiss <span class="val" id="hissVal"></span></label>
+        <input type="range" id="hiss" min="-60" max="-18" step="1" value="-42">
+      </div>
+      <div>
+        <label for="output">輸出音量 <span class="val" id="outputVal"></span></label>
+        <input type="range" id="output" min="-24" max="0" step="1" value="-8">
+        <div class="chips">
+          <span class="chip">飽和曲線見下方圖</span>
+          <span class="chip">嘶聲為濾波白噪聲</span>
+          <span class="chip">老化連動 EQ／hiss／wow</span>
+        </div>
+        <p class="hint" style="margin-top:14px">提示：Drive 拉高時輸出會自動補償部分增益，避免只是「變大聲」而誤判音色；請用「處理前／後」按鈕在近似等響度下比較。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-wow">
+    <h2 id="h-wow">3️⃣ Wow / Flutter 音高晃動</h2>
+    <p class="hint">Wow 是慢速（約 0.1–2 Hz）的轉速漂移，flutter 是較快（約 4–12 Hz）的抖動。本站以 LFO 調變一條短延遲線實現：延遲變長時音高下降、變短時音高上升。</p>
+    <div class="grid">
+      <div>
+        <label for="wowAmt">Wow 深度 <span class="val" id="wowAmtVal"></span></label>
+        <input type="range" id="wowAmt" min="0" max="2" step="0.05" value="0.55">
+        <label for="wowRate">Wow 速率 <span class="val" id="wowRateVal"></span></label>
+        <input type="range" id="wowRate" min="0.1" max="2" step="0.05" value="0.6">
+      </div>
+      <div>
+        <label for="flutterAmt">Flutter 深度 <span class="val" id="flutterAmtVal"></span></label>
+        <input type="range" id="flutterAmt" min="0" max="0.6" step="0.02" value="0.16">
+        <label for="flutterRate">Flutter 速率 <span class="val" id="flutterRateVal"></span></label>
+        <input type="range" id="flutterRate" min="4" max="12" step="0.25" value="6.5">
+      </div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-eq">
+    <h2 id="h-eq">4️⃣ 磁帶 EQ（高通／低通）</h2>
+    <p class="hint">老磁帶與卡帶常見高頻滾降與低頻切除。用「掃頻」音源最容易聽出通帶邊界；老化參數也會移動低通截止頻率（手動滑桿優先於老化推算值顯示）。</p>
+    <div class="grid">
+      <div>
+        <label for="highpass">高通截止 <span class="val" id="highpassVal"></span></label>
+        <input type="range" id="highpass" min="20" max="400" step="5" value="45">
+      </div>
+      <div>
+        <label for="lowpass">低通截止 <span class="val" id="lowpassVal"></span></label>
+        <input type="range" id="lowpass" min="1200" max="18000" step="100" value="9500">
+      </div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-view">
+    <h2 id="h-view">5️⃣ 波形與飽和曲線</h2>
+    <p class="hint">左：即時輸出波形（播放時由 AnalyserNode 取得；未播放時顯示示範音源的合成波形預覽）。右：目前 Drive 下的 tanh 飽和曲線，虛線為線性參考。</p>
+    <div class="grid">
+      <div><canvas id="waveCanvas" width="640" height="220" aria-label="輸出波形圖"></canvas></div>
+      <div><canvas id="curveCanvas" class="small" width="640" height="220" aria-label="飽和曲線圖"></canvas></div>
+    </div>
+    <div class="warn" style="margin-top:14px"><strong>誠實標示：</strong>這是教學／娛樂用的近似模型（tanh 軟削波＋調變延遲＋濾波噪聲），並非任何特定磁帶機、卡帶或盤帶的實測複刻；實際機器還包含磁頭響應、偏磁、方位角、抖動頻譜等本站未建模的因素。</div>
+  </section>
+</main>
+<footer>
+  <p><strong>免責聲明：</strong>本頁為非營利教育與娛樂用途的音訊效果模擬，結果為近似模型，不代表任何特定硬體的實測表現。請以適中音量聆聽，長時間或高音量聆聽可能傷害聽力；若感到不適請立即停止。所有音訊皆在本機瀏覽器即時合成與處理，不蒐集、不上傳任何資料。</p>
+</footer>
+<script>
+"use strict";
+/* ---------- pure DSP / logic (also exposed for tests) ---------- */
+function clamp(v, lo, hi){ v = Number(v); if(!isFinite(v)) return lo; return Math.min(hi, Math.max(lo, v)); }
+function dbToGain(db){ return Math.pow(10, Number(db)/20); }
+function gainToDb(g){ g = Number(g); if(!(g > 0)) return -Infinity; return 20*Math.log10(g); }
+/* tanh soft saturation, normalised so tanhSaturate(±1) = ±1 for any drive > 0.
+   drive here is a linear multiplier (>= ~1 means audible saturation). */
+function tanhSaturate(x, drive){
+  drive = Math.max(0.0001, Number(drive) || 0.0001);
+  return Math.tanh(drive * x) / Math.tanh(drive);
+}
+function makeSaturationCurve(n, drive){
+  n = Math.max(2, Math.floor(n) || 2);
+  var curve = new Float32Array(n);
+  for(var i=0;i<n;i++){ var x = (i/(n-1))*2 - 1; curve[i] = tanhSaturate(x, drive); }
+  return curve;
+}
+/* output make-up compensation: partial, so more drive is not simply louder */
+function makeupGain(driveDb){ return dbToGain(-0.55 * Math.max(0, Number(driveDb) || 0)); }
+/* Wow/flutter as modulated delay. Depths are in milliseconds of delay swing.
+   delay(t) = base + wowDepth*sin(2π·wowRate·t) + flutterDepth*sin(2π·flutterRate·t) */
+var BASE_DELAY_S = 0.006;
+function wowFlutterDelay(t, p){
+  var wowMs = clamp(p.wowAmtMs, 0, 2), flMs = clamp(p.flutterAmtMs, 0, 0.6);
+  var wowRate = clamp(p.wowRate, 0.1, 2), flRate = clamp(p.flutterRate, 4, 12);
+  return BASE_DELAY_S
+    + (wowMs/1000) * Math.sin(2*Math.PI*wowRate*t)
+    + (flMs/1000) * Math.sin(2*Math.PI*flRate*t);
+}
+/* Instantaneous playback-rate ratio = 1 - d(delay)/dt. >1 means pitch up. */
+function pitchRatioAt(t, p){
+  var wowMs = clamp(p.wowAmtMs, 0, 2), flMs = clamp(p.flutterAmtMs, 0, 0.6);
+  var wowRate = clamp(p.wowRate, 0.1, 2), flRate = clamp(p.flutterRate, 4, 12);
+  var d = (wowMs/1000)*2*Math.PI*wowRate*Math.cos(2*Math.PI*wowRate*t)
+        + (flMs/1000)*2*Math.PI*flRate*Math.cos(2*Math.PI*flRate*t);
+  return 1 - d;
+}
+function centsFromRatio(r){ return 1200*Math.log2(r); }
+/* Peak pitch deviation (cents) contributed by one LFO: depth(ms) & rate(Hz). */
+function peakCents(depthMs, rateHz){
+  var slope = (Math.max(0, Number(depthMs)||0)/1000) * 2*Math.PI*Math.max(0, Number(rateHz)||0);
+  if(slope >= 1) return Infinity;
+  return Math.max(Math.abs(centsFromRatio(1-slope)), Math.abs(centsFromRatio(1+slope)));
+}
+/* Age (0..100) mappings — all monotonic, documented approximations. */
+function lowpassFromAge(age){ age = clamp(age,0,100); return 18000 * Math.pow(3200/18000, age/100); }
+function hissDbFromAge(age){ age = clamp(age,0,100); return -58 + 0.34*age; } /* -58 .. -24 dB */
+function wowMsFromAge(age){ age = clamp(age,0,100); return 0.05 + 0.014*age; } /* 0.05 .. 1.45 ms */
+function driveDbFromAge(age){ age = clamp(age,0,100); return 2 + 0.10*age; } /* 2 .. 12 dB */
+/* Deterministic PRNG so demo/noise buffers are reproducible in tests. */
+function mulberry32(seed){
+  var a = seed >>> 0;
+  return function(){
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    var t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function midiHz(m){ return 440 * Math.pow(2, (m-69)/12); }
+/* Synthesise one demo loop as mono samples. Pure & deterministic. */
+function makeDemoSamples(type, sampleRate, seconds){
+  sampleRate = sampleRate || 44100; seconds = seconds || 4;
+  var n = Math.floor(sampleRate*seconds), out = new Float32Array(n), rnd = mulberry32(12345);
+  var i, t;
+  if(type === "tone440"){
+    for(i=0;i<n;i++){ t=i/sampleRate; out[i]=0.55*Math.sin(2*Math.PI*440*t); }
+  } else if(type === "sweep"){
+    var f0=60, f1=6000, phase=0;
+    for(i=0;i<n;i++){ t=i/sampleRate; var f=f0*Math.pow(f1/f0, t/seconds); phase+=2*Math.PI*f/sampleRate; out[i]=0.5*Math.sin(phase); }
+  } else if(type === "chord"){
+    var chords=[[57,60,64,67],[53,57,60,64]]; /* Am7, Fmaj7 */
+    for(i=0;i<n;i++){
+      t=i/sampleRate; var bar=Math.floor(t/(seconds/2))%2, bt=t%(seconds/2);
+      var env=Math.min(1,bt/0.25)*Math.min(1,(seconds/2-bt)/0.35+0.15);
+      var s=0; for(var k=0;k<chords[bar].length;k++){ var f=midiHz(chords[bar][k]);
+        s+=Math.sin(2*Math.PI*f*t)+0.35*Math.sin(2*Math.PI*2*f*t)+0.12*Math.sin(2*Math.PI*3*f*t); }
+      out[i]=0.20*env*s;
+    }
+  } else if(type === "melody"){
+    var notes=[69,72,76,79,76,72,74,71], step=seconds/notes.length;
+    for(i=0;i<n;i++){
+      t=i/sampleRate; var idx=Math.floor(t/step)%notes.length, lt=t%step, f2=midiHz(notes[idx]);
+      var env2=Math.exp(-3.2*lt);
+      out[i]=0.5*env2*(Math.sin(2*Math.PI*f2*t)+0.3*Math.sin(2*Math.PI*2*f2*t))
+            +0.16*Math.sin(2*Math.PI*midiHz(45)*t);
+    }
+  } else { /* groove: synthesized kick / hat / bass line */
+    var bass=[33,33,36,38,33,33,41,38], stepG=seconds/8;
+    for(i=0;i<n;i++){
+      t=i/sampleRate; var idx2=Math.floor(t/stepG)%8, lt2=t%stepG;
+      var kick=0;
+      if(idx2%2===0){ var kf=120*Math.exp(-28*lt2)+42; kick=0.85*Math.exp(-14*lt2)*Math.sin(2*Math.PI*kf*lt2); }
+      var hat=(idx2%2===1)?0.16*Math.exp(-70*lt2)*(rnd()*2-1):0;
+      var bf=midiHz(bass[idx2]);
+      var bassS=0.42*Math.exp(-2.2*lt2)*(Math.sin(2*Math.PI*bf*t)+0.25*Math.sin(2*Math.PI*2*bf*t));
+      out[i]=kick+hat+bassS;
+    }
+  }
+  /* gentle peak normalise to 0.9 so loops are comparable */
+  var peak=0; for(i=0;i<n;i++) peak=Math.max(peak,Math.abs(out[i]));
+  if(peak>0){ var g=0.9/peak; for(i=0;i<n;i++) out[i]*=g; }
+  return out;
+}
+function makeNoiseSamples(sampleRate, seconds, seed){
+  sampleRate=sampleRate||44100; seconds=seconds||2;
+  var n=Math.floor(sampleRate*seconds), out=new Float32Array(n), rnd=mulberry32(seed||777), lp=0;
+  for(var i=0;i<n;i++){ var w=rnd()*2-1; lp+=0.35*(w-lp); out[i]=lp*1.4; } /* slightly softened hiss */
+  return out;
+}
+function rms(samples){ if(!samples||!samples.length) return 0; var s=0; for(var i=0;i<samples.length;i++) s+=samples[i]*samples[i]; return Math.sqrt(s/samples.length); }
+function peakOf(samples){ var p=0; if(samples) for(var i=0;i<samples.length;i++) p=Math.max(p,Math.abs(samples[i])); return p; }
+
+var PRESETS = {
+  new:       {drive:3,  age:8,  hiss:-54, wowAmt:0.12, wowRate:0.5,  flutterAmt:0.05, flutterRate:6,   highpass:30, lowpass:16000},
+  cassette:  {drive:9,  age:45, hiss:-42, wowAmt:0.55, wowRate:0.6,  flutterAmt:0.16, flutterRate:6.5, highpass:45, lowpass:9500},
+  lofi:      {drive:15, age:75, hiss:-34, wowAmt:1.05, wowRate:0.45, flutterAmt:0.28, flutterRate:5.5, highpass:90, lowpass:4200},
+  broadcast: {drive:6,  age:25, hiss:-48, wowAmt:0.22, wowRate:0.8,  flutterAmt:0.08, flutterRate:8,   highpass:35, lowpass:13000},
+  worn:      {drive:12, age:95, hiss:-27, wowAmt:1.6,  wowRate:0.35, flutterAmt:0.42, flutterRate:4.8, highpass:120,lowpass:3000}
+};
+var state = {source:"chord", preset:"cassette", drive:9, age:45, hiss:-42, output:-8,
+  wowAmt:0.55, wowRate:0.6, flutterAmt:0.16, flutterRate:6.5, highpass:45, lowpass:9500,
+  playing:false, bypass:false};
+function params(){ return {wowAmtMs:state.wowAmt, flutterAmtMs:state.flutterAmt, wowRate:state.wowRate, flutterRate:state.flutterRate}; }
+
+/* ---------- DOM / WebAudio ---------- */
+var $ = function(id){ return document.getElementById(id); };
+var actx=null, nodes=null, rafId=null;
+function fmtHz(h){ return h>=1000 ? (h/1000).toFixed(h>=10000?0:1)+" kHz" : Math.round(h)+" Hz"; }
+function refreshLabels(){
+  $("driveVal").textContent = state.drive.toFixed(1)+" dB（×"+dbToGain(state.drive).toFixed(2)+"）";
+  $("ageVal").textContent = state.age+" / 100";
+  $("hissVal").textContent = state.hiss+" dB";
+  $("outputVal").textContent = state.output+" dB";
+  $("wowAmtVal").textContent = state.wowAmt.toFixed(2)+" ms";
+  $("wowRateVal").textContent = state.wowRate.toFixed(2)+" Hz";
+  $("flutterAmtVal").textContent = state.flutterAmt.toFixed(2)+" ms";
+  $("flutterRateVal").textContent = state.flutterRate.toFixed(2)+" Hz";
+  $("highpassVal").textContent = fmtHz(state.highpass);
+  $("lowpassVal").textContent = fmtHz(state.lowpass);
+  $("driveOut").textContent = "+"+state.drive.toFixed(1)+" dB";
+  $("centsOut").textContent = "±"+peakCents(state.wowAmt,state.wowRate).toFixed(1)+" cents";
+  $("flutterOut").textContent = "±"+peakCents(state.flutterAmt,state.flutterRate).toFixed(1)+" cents";
+  $("eqOut").textContent = fmtHz(state.highpass)+" – "+fmtHz(state.lowpass);
+  drawCurve();
+  if(!state.playing) drawWavePreview();
+}
+function applyToAudio(){
+  if(!actx || !nodes) return;
+  var t = actx.currentTime;
+  nodes.shaper.curve = makeSaturationCurve(1024, dbToGain(state.drive));
+  nodes.makeup.gain.setTargetAtTime(makeupGain(state.drive), t, 0.03);
+  nodes.wowGain.gain.setTargetAtTime(state.wowAmt/1000, t, 0.03);
+  nodes.wowOsc.frequency.setTargetAtTime(state.wowRate, t, 0.03);
+  nodes.flutterGain.gain.setTargetAtTime(state.flutterAmt/1000, t, 0.03);
+  nodes.flutterOsc.frequency.setTargetAtTime(state.flutterRate, t, 0.03);
+  nodes.lowpass.frequency.setTargetAtTime(state.lowpass, t, 0.03);
+  nodes.highpass.frequency.setTargetAtTime(state.highpass, t, 0.03);
+  nodes.hissGain.gain.setTargetAtTime(state.bypass?0:dbToGain(state.hiss), t, 0.03);
+  nodes.master.gain.setTargetAtTime(dbToGain(state.output), t, 0.03);
+  nodes.wetGain.gain.setTargetAtTime(state.bypass?0:1, t, 0.02);
+  nodes.dryGain.gain.setTargetAtTime(state.bypass?1:0, t, 0.02);
+}
+function bufferFrom(samples){
+  var buf = actx.createBuffer(1, samples.length, actx.sampleRate);
+  buf.copyToChannel(samples, 0); return buf;
+}
+function buildGraph(){
+  var src = actx.createBufferSource(); src.loop = true;
+  src.buffer = bufferFrom(makeDemoSamples(state.source, actx.sampleRate, 4));
+  var shaper = actx.createWaveShaper(); shaper.oversample = "2x";
+  var makeup = actx.createGain();
+  var delay = actx.createDelay(0.05); delay.delayTime.value = BASE_DELAY_S;
+  var wowOsc = actx.createOscillator(), wowGain = actx.createGain();
+  var flutterOsc = actx.createOscillator(), flutterGain = actx.createGain();
+  wowOsc.connect(wowGain); wowGain.connect(delay.delayTime);
+  flutterOsc.connect(flutterGain); flutterGain.connect(delay.delayTime);
+  var highpass = actx.createBiquadFilter(); highpass.type="highpass"; highpass.Q.value=0.7;
+  var lowpass = actx.createBiquadFilter(); lowpass.type="lowpass"; lowpass.Q.value=0.5;
+  var wetGain = actx.createGain(), dryGain = actx.createGain();
+  var hissSrc = actx.createBufferSource(); hissSrc.loop=true;
+  hissSrc.buffer = bufferFrom(makeNoiseSamples(actx.sampleRate, 2, 777));
+  var hissFilter = actx.createBiquadFilter(); hissFilter.type="bandpass"; hissFilter.frequency.value=6500; hissFilter.Q.value=0.4;
+  var hissGain = actx.createGain();
+  var master = actx.createGain(), analyser = actx.createAnalyser(); analyser.fftSize=2048;
+  src.connect(shaper); shaper.connect(makeup); makeup.connect(delay); delay.connect(highpass);
+  highpass.connect(lowpass); lowpass.connect(wetGain); wetGain.connect(master);
+  src.connect(dryGain); dryGain.connect(master);
+  hissSrc.connect(hissFilter); hissFilter.connect(hissGain); hissGain.connect(master);
+  master.connect(analyser); analyser.connect(actx.destination);
+  nodes = {src:src,shaper:shaper,makeup:makeup,delay:delay,wowOsc:wowOsc,wowGain:wowGain,
+    flutterOsc:flutterOsc,flutterGain:flutterGain,highpass:highpass,lowpass:lowpass,
+    wetGain:wetGain,dryGain:dryGain,hissSrc:hissSrc,hissGain:hissGain,master:master,analyser:analyser};
+  applyToAudio();
+  src.start(); hissSrc.start(); wowOsc.start(); flutterOsc.start();
+}
+function stopGraph(){
+  if(!nodes) return;
+  ["src","hissSrc","wowOsc","flutterOsc"].forEach(function(k){ try{nodes[k].stop();}catch(e){} try{nodes[k].disconnect();}catch(e){} });
+  nodes = null;
+}
+function setPlaying(on){
+  if(on){
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC){ $("playState").textContent = "此瀏覽器不支援 WebAudio，無法播放。"; return; }
+    if(!actx) actx = new AC();
+    if(actx.state === "suspended") actx.resume();
+    stopGraph(); buildGraph();
+    state.playing = true;
+    $("playBtn").textContent = "⏸ 停止";
+    $("playState").textContent = "播放中：" + $("source").selectedOptions[0].textContent + (state.bypass ? "（處理前）" : "（處理後）");
+    $("reelL").classList.add("spin"); $("reelR").classList.add("spin");
+    drawWaveLive();
+  } else {
+    stopGraph(); state.playing = false;
+    if(rafId) cancelAnimationFrame(rafId); rafId=null;
+    $("playBtn").textContent = "▶ 播放";
+    $("playState").textContent = "已停止。";
+    $("reelL").classList.remove("spin"); $("reelR").classList.remove("spin");
+    drawWavePreview();
+  }
+}
+function drawCurve(){
+  var c=$("curveCanvas"); if(!c||!c.getContext) return; var g=c.getContext("2d"); if(!g) return;
+  var W=c.width,H=c.height; g.clearRect(0,0,W,H);
+  g.strokeStyle="#4a3a29"; g.beginPath(); g.moveTo(W/2,8); g.lineTo(W/2,H-8); g.moveTo(8,H/2); g.lineTo(W-8,H/2); g.stroke();
+  g.strokeStyle="#7a6a52"; g.setLineDash([5,5]); g.beginPath(); g.moveTo(20,H-20); g.lineTo(W-20,20); g.stroke(); g.setLineDash([]);
+  var curve=makeSaturationCurve(256, dbToGain(state.drive));
+  g.strokeStyle="#e8a33d"; g.lineWidth=3; g.beginPath();
+  for(var i=0;i<curve.length;i++){ var x=20+(W-40)*i/(curve.length-1), y=H/2-curve[i]*(H/2-20);
+    if(i===0) g.moveTo(x,y); else g.lineTo(x,y); }
+  g.stroke(); g.lineWidth=1; g.fillStyle="#c2b096"; g.font="14px sans-serif";
+  g.fillText("輸入 →", W-70, H-10); g.fillText("輸出", 12, 20);
+}
+function drawWave(samples){
+  var c=$("waveCanvas"); if(!c||!c.getContext) return; var g=c.getContext("2d"); if(!g) return;
+  var W=c.width,H=c.height; g.clearRect(0,0,W,H);
+  g.strokeStyle="#4a3a29"; g.beginPath(); g.moveTo(0,H/2); g.lineTo(W,H/2); g.stroke();
+  g.strokeStyle="#7fc8a9"; g.lineWidth=2; g.beginPath();
+  var step=Math.max(1,Math.floor(samples.length/W));
+  for(var x=0;x<W;x++){ var v=samples[Math.min(samples.length-1,x*step)]||0, y=H/2-v*(H/2-8);
+    if(x===0) g.moveTo(x,y); else g.lineTo(x,y); }
+  g.stroke(); g.lineWidth=1;
+}
+function drawWavePreview(){ drawWave(makeDemoSamples(state.source, 8000, 1)); }
+function drawWaveLive(){
+  if(!state.playing || !nodes) return;
+  var data=new Float32Array(nodes.analyser.fftSize);
+  if(nodes.analyser.getFloatTimeDomainData) nodes.analyser.getFloatTimeDomainData(data);
+  drawWave(data);
+  rafId=requestAnimationFrame(drawWaveLive);
+}
+function bindRange(id, key, parse){
+  $(id).addEventListener("input", function(e){
+    state[key]=parse?parse(e.target.value):Number(e.target.value);
+    if(id!=="age"){ state.preset="custom"; $("preset").value="custom"; }
+    refreshLabels(); applyToAudio();
+  });
+}
+["drive","hiss","output","wowAmt","wowRate","flutterAmt","flutterRate","highpass","lowpass"]
+  .forEach(function(id){ bindRange(id,id); });
+$("age").addEventListener("input", function(e){
+  state.age=Number(e.target.value);
+  /* Age drives hiss / wow / lowpass / drive defaults (documented mapping). */
+  state.hiss=Math.round(hissDbFromAge(state.age));
+  state.wowAmt=Math.round(wowMsFromAge(state.age)*100)/100;
+  state.lowpass=Math.round(lowpassFromAge(state.age)/100)*100;
+  state.drive=Math.round(driveDbFromAge(state.age)*2)/2;
+  syncInputs(); refreshLabels(); applyToAudio();
+});
+function syncInputs(){
+  ["drive","age","hiss","output","wowAmt","wowRate","flutterAmt","flutterRate","highpass","lowpass"]
+    .forEach(function(id){ $(id).value=state[id]; });
+  $("source").value=state.source; $("preset").value=state.preset;
+}
+function applyPreset(name){
+  if(!PRESETS[name]){ state.preset="custom"; return; }
+  Object.keys(PRESETS[name]).forEach(function(k){ state[k]=PRESETS[name][k]; });
+  state.preset=name; syncInputs(); refreshLabels(); applyToAudio();
+}
+$("preset").addEventListener("change", function(e){ applyPreset(e.target.value); });
+$("source").addEventListener("change", function(e){
+  state.source=e.target.value; refreshLabels();
+  if(state.playing) setPlaying(true); /* rebuild loop with new source */
+});
+$("playBtn").addEventListener("click", function(){ setPlaying(!state.playing); });
+$("bypassBtn").addEventListener("click", function(){
+  state.bypass=!state.bypass;
+  $("bypassBtn").setAttribute("aria-pressed", String(state.bypass));
+  $("bypassBtn").textContent = state.bypass ? "處理前／後：目前聽「處理前（乾聲）」" : "處理前／後：目前聽「處理後」";
+  if(state.playing) $("playState").textContent = "播放中：" + $("source").selectedOptions[0].textContent + (state.bypass ? "（處理前）" : "（處理後）");
+  applyToAudio();
+});
+syncInputs(); refreshLabels();
+
+window.__app = {state:state, PRESETS:PRESETS, clamp:clamp, dbToGain:dbToGain, gainToDb:gainToDb,
+  tanhSaturate:tanhSaturate, makeSaturationCurve:makeSaturationCurve, makeupGain:makeupGain,
+  BASE_DELAY_S:BASE_DELAY_S, wowFlutterDelay:wowFlutterDelay, pitchRatioAt:pitchRatioAt,
+  centsFromRatio:centsFromRatio, peakCents:peakCents, lowpassFromAge:lowpassFromAge,
+  hissDbFromAge:hissDbFromAge, wowMsFromAge:wowMsFromAge, driveDbFromAge:driveDbFromAge,
+  makeDemoSamples:makeDemoSamples, makeNoiseSamples:makeNoiseSamples, rms:rms, peakOf:peakOf,
+  midiHz:midiHz, applyPreset:applyPreset, params:params};
+</script>
+</body>
+</html>
